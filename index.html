@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三国纷争领土争夺战</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: sans-serif; }
+        body { padding: 20px; background-color: #f5f5f5; }
+        /* 规则弹窗样式 */
+        .rule-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); display: flex; justify-content: center; align-items: center; z-index: 100; }
+        .rule-content { background: white; padding: 25px; border-radius: 10px; max-width: 350px; }
+        .rule-content h3 { margin-bottom: 15px; color: #333; }
+        .rule-content p { margin: 8px 0; color: #555; font-size: 14px; }
+        .rule-content button { margin-top: 20px; padding: 8px 20px; background: #2196F3; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        /* 专属提示语样式 */
+        .author-tip { text-align: center; padding: 10px; background: #e3f2fd; color: #1976d2; border-radius: 5px; margin-bottom: 15px; }
+        /* 阵营点击区样式 */
+        .camp-container { margin-top: 20px; display: flex; flex-direction: column; gap: 15px; }
+        .camp { padding: 20px; border-radius: 10px; color: white; cursor: pointer; transition: all 0.3s; }
+        .camp:hover { opacity: 0.9; transform: scale(1.02); }
+        .meng { background-color: #E91E63; }
+        .feng { background-color: #FF9800; }
+        .tian { background-color: #4CAF50; }
+        /* 数据与重置按钮样式 */
+        .data { margin: 20px 0; padding: 15px; background: white; border-radius: 10px; }
+        .data p { margin: 5px 0; font-size: 16px; }
+        .timer { font-size: 20px; font-weight: bold; color: #f44336; margin-top: 10px; }
+        .reset-btn { margin-top: 15px; padding: 8px 20px; background: #9c27b0; color: white; border: none; border-radius: 5px; cursor: pointer; display: none; }
+        /* 结算弹窗样式 */
+        .result-modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); display: none; justify-content: center; align-items: center; z-index: 110; }
+        .result-content { background: white; padding: 30px; border-radius: 10px; text-align: center; }
+        .result-content h2 { color: #e91e63; margin-bottom: 20px; }
+        .result-content button { padding: 8px 20px; background: #2196F3; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        /* 通用隐藏类 */
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <!-- 专属提示语 -->
+    <div class="author-tip">这真是郑少坤做的 豆包立大功</div>
+
+    <!-- 规则提示弹窗 -->
+    <div class="rule-modal" id="ruleModal">
+        <div class="rule-content">
+            <h3>三国纷争规则</h3>
+            <p>1. 阵营：孟德鑫、冯子涵、田俊豪</p>
+            <p>2. 点击自己阵营增加点击次数，领土占比随次数提升</p>
+            <p>3. 一方领土提升，另外两方领土占比下降</p>
+            <p>4. 当4人同时访问时，开启5分钟倒计时争夺战</p>
+            <p>5. 倒计时结束后自动结算，显示获胜阵营</p>
+            <button onclick="closeRule()">我知道了</button>
+        </div>
+    </div>
+
+    <!-- 阵营点击区 -->
+    <div class="camp-container">
+        <div class="camp meng" onclick="clickCamp('meng')">孟德鑫阵营</div>
+        <div class="camp feng" onclick="clickCamp('feng')">冯子涵阵营</div>
+        <div class="camp tian" onclick="clickCamp('tian')">田俊豪阵营</div>
+    </div>
+
+    <!-- 数据展示与重置按钮 -->
+    <div class="data">
+        <p>孟德鑫阵营点击次数：<span id="mengCount">0</span> | 领土占比：<span id="mengRate">33.3%</span></p>
+        <p>冯子涵阵营点击次数：<span id="fengCount">0</span> | 领土占比：<span id="fengRate">33.3%</span></p>
+        <p>田俊豪阵营点击次数：<span id="tianCount">0</span> | 领土占比：<span id="tianRate">33.3%</span></p>
+        <p>当前在线人数：<span id="onlineCount">1</span></p>
+        <div class="timer hidden" id="countdownTimer">倒计时：<span id="timerText">05:00</span></div>
+        <!-- 专属重置按钮 -->
+        <button class="reset-btn" id="resetBtn" onclick="resetGame()">只有郑少坤能点的重置</button>
+    </div>
+
+    <!-- 结算弹窗 -->
+    <div class="result-modal" id="resultModal">
+        <div class="result-content">
+            <h2 id="winnerText">孟德鑫真能点</h2>
+            <button onclick="closeResult()">确定</button>
+        </div>
+    </div>
+
+    <script>
+        // 初始化数据
+        let campData = {
+            meng: { count: 0, rate: 33.3, name: "孟德鑫" },
+            feng: { count: 0, rate: 33.3, name: "冯子涵" },
+            tian: { count: 0, rate: 33.3, name: "田俊豪" }
+        };
+        let onlineCount = 1; 
+        let timerRunning = false;
+        let countdownTime = 5 * 60; 
+        let hasClicked = false; // 标记是否点击过阵营
+
+        // 关闭规则弹窗
+        function closeRule() {
+            document.getElementById("ruleModal").classList.add("hidden");
+        }
+
+        // 点击阵营更新数据
+        function clickCamp(campKey) {
+            hasClicked = true;
+            document.getElementById("resetBtn").style.display = "none"; // 点击后隐藏重置按钮
+            campData[campKey].count++;
+            updateRate();
+            updateDisplay();
+        }
+
+        // 计算领土占比
+        function updateRate() {
+            const total = campData.meng.count + campData.feng.count + campData.tian.count;
+            if (total === 0) {
+                campData.meng.rate = campData.feng.rate = campData.tian.rate = 33.3;
+                return;
+            }
+            campData.meng.rate = ((campData.meng.count / total) * 100).toFixed(1);
+            campData.feng.rate = ((campData.feng.count / total) * 100).toFixed(1);
+            campData.tian.rate = ((campData.tian.count / total) * 100).toFixed(1);
+        }
+
+        // 更新页面显示
+        function updateDisplay() {
+            document.getElementById("mengCount").textContent = campData.meng.count;
+            document.getElementById("mengRate").textContent = campData.meng.rate + "%";
+            document.getElementById("fengCount").textContent = campData.feng.count;
+            document.getElementById("fengRate").textContent = campData.feng.rate + "%";
+            document.getElementById("tianCount").textContent = campData.tian.count;
+            document.getElementById("tianRate").textContent = campData.tian.rate + "%";
+            document.getElementById("onlineCount").textContent = onlineCount;
+
+            // 未点击阵营时显示重置按钮
+            if (!hasClicked) {
+                document.getElementById("resetBtn").style.display = "block";
+            }
+
+            // 4人在线触发倒计时
+            if (onlineCount >= 4 && !timerRunning) {
+                startCountdown();
+            }
+        }
+
+        // 启动倒计时
+        function startCountdown() {
+            timerRunning = true;
+            const timerEl = document.getElementById("countdownTimer");
+            const timerTextEl = document.getElementById("timerText");
+            timerEl.classList.remove("hidden");
+            
+            const timerInterval = setInterval(() => {
+                if (countdownTime <= 0) {
+                    clearInterval(timerInterval);
+                    timerTextEl.textContent = "争夺战结束！";
+                    settleGame(); // 触发结算
+                    return;
+                }
+                const minutes = Math.floor(countdownTime / 60);
+                const seconds = countdownTime % 60;
+                timerTextEl.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+                countdownTime--;
+            }, 1000);
+        }
+
+        // 结算系统 - 判定获胜阵营
+        function settleGame() {
+            let winner = campData.meng;
+            if (campData.feng.rate > winner.rate) winner = campData.feng;
+            if (campData.tian.rate > winner.rate) winner = campData.tian;
+            document.getElementById("winnerText").textContent = `${winner.name}真能点`;
+            document.getElementById("resultModal").style.display = "flex";
+        }
+
+        // 关闭结算弹窗
+        function closeResult() {
+            document.getElementById("resultModal").style.display = "none";
+        }
+
+        // 专属重置功能
+        function resetGame() {
+            // 重置所有数据
+            campData = {
+                meng: { count: 0, rate: 33.3, name: "孟德鑫" },
+                feng: { count: 0, rate: 33.3, name: "冯子涵" },
+                tian: { count: 0, rate: 33.3, name: "田俊豪" }
+            };
+            onlineCount = 1;
+            timerRunning = false;
+            countdownTime = 5 * 60;
+            document.getElementById("countdownTimer").classList.add("hidden");
+            updateDisplay();
+        }
+
+        // 模拟在线人数增加
+        function addOnline() {
+            onlineCount++;
+            updateDisplay();
+        }
+
+        // 页面加载初始化
+        window.onload = updateDisplay;
+    </script>
+</body>
+</html>
+
+
